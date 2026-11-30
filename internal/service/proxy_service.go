@@ -10,7 +10,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net"
+	"sync"
 	"time"
 
 	"golang.org/x/crypto/bcrypt"
@@ -38,6 +40,12 @@ type ProxyService struct {
 	ports           caddyconfig.Ports
 	traffic         *trafficlog.Tailer
 	certStoragePath string
+
+	// syncMu serialises read-store -> Build -> Load. Without it a push that
+	// read the store before a mutation can land after that mutation's own
+	// push, leaving Caddy serving the older config: a host just deleted or
+	// disabled would keep being served until something synced again.
+	syncMu sync.Mutex
 }
 
 // accessLog is where Caddy writes structured access logs for every enabled
@@ -63,6 +71,9 @@ func New(s *store.Store, c *caddyclient.Client, adminListen string, accessLog ca
 }
 
 func (p *ProxyService) sync(ctx context.Context) SyncResult {
+	p.syncMu.Lock()
+	defer p.syncMu.Unlock()
+
 	hosts, err := p.store.ListHosts()
 	if err != nil {
 		return SyncResult{Error: err.Error()}
@@ -86,6 +97,31 @@ func (p *ProxyService) sync(ctx context.Context) SyncResult {
 
 func (p *ProxyService) Sync(ctx context.Context) SyncResult {
 	return p.sync(ctx)
+}
+
+// ResyncEvery is how often Resync pushes the config again. Caddy compares the
+// incoming config and skips the reload when it is identical ("config is
+// unchanged"), so a tick that finds nothing wrong costs one request.
+const ResyncEvery = 2 * time.Minute
+
+// Resync re-pushes the config until ctx is done. Caddy restarting on its own —
+// a crash, or an image update — brings it back on its bootstrap config, which
+// has no sites, and the initial push in main only runs when caddy-ui itself
+// starts. Without this, that Caddy stays empty and every host stays down until
+// someone restarts caddy-ui or calls /api/sync.
+func (p *ProxyService) Resync(ctx context.Context, every time.Duration) {
+	ticker := time.NewTicker(every)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if result := p.sync(ctx); !result.Synced {
+				log.Printf("periodic sync to caddy failed (retrying in %s): %s", every, result.Error)
+			}
+		}
+	}
 }
 
 func (p *ProxyService) ListHosts() ([]store.Host, error) {
