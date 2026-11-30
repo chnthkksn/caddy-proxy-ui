@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net"
 	"time"
 
@@ -86,6 +87,31 @@ func (p *ProxyService) sync(ctx context.Context) SyncResult {
 
 func (p *ProxyService) Sync(ctx context.Context) SyncResult {
 	return p.sync(ctx)
+}
+
+// ResyncEvery is how often Resync pushes the config again. Caddy compares the
+// incoming config and skips the reload when it is identical ("config is
+// unchanged"), so a tick that finds nothing wrong costs one request.
+const ResyncEvery = 2 * time.Minute
+
+// Resync re-pushes the config until ctx is done. Caddy restarting on its own —
+// a crash, or an image update — brings it back on its bootstrap config, which
+// has no sites, and the initial push in main only runs when caddy-ui itself
+// starts. Without this, that Caddy stays empty and every host stays down until
+// someone restarts caddy-ui or calls /api/sync.
+func (p *ProxyService) Resync(ctx context.Context, every time.Duration) {
+	ticker := time.NewTicker(every)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if result := p.sync(ctx); !result.Synced {
+				log.Printf("periodic sync to caddy failed (retrying in %s): %s", every, result.Error)
+			}
+		}
+	}
 }
 
 func (p *ProxyService) ListHosts() ([]store.Host, error) {

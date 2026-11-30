@@ -75,8 +75,14 @@ func runServe() {
 	// Best-effort initial push so a caddy-ui restart re-applies existing
 	// hosts to Caddy even if Caddy started with an empty bootstrap config.
 	if result := proxy.Sync(context.Background()); !result.Synced {
-		log.Printf("initial sync to caddy failed (will retry via /api/sync or the next mutation): %s", result.Error)
+		log.Printf("initial sync to caddy failed (retrying every %s, or via /api/sync or the next mutation): %s", service.ResyncEvery, result.Error)
 	}
+
+	// And keep pushing it: a Caddy that restarts on its own comes back on its
+	// bootstrap config with no sites, and nothing else would notice.
+	resyncCtx, stopResync := context.WithCancel(context.Background())
+	defer stopResync()
+	go proxy.Resync(resyncCtx, service.ResyncEvery)
 
 	apiServer := api.NewServer(proxy, auth, cookieSecure, version)
 	spaHandler, err := webui.Handler()
