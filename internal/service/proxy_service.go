@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"log"
 	"net"
+	"sync"
 	"time"
 
 	"golang.org/x/crypto/bcrypt"
@@ -39,6 +40,12 @@ type ProxyService struct {
 	ports           caddyconfig.Ports
 	traffic         *trafficlog.Tailer
 	certStoragePath string
+
+	// syncMu serialises read-store -> Build -> Load. Without it a push that
+	// read the store before a mutation can land after that mutation's own
+	// push, leaving Caddy serving the older config: a host just deleted or
+	// disabled would keep being served until something synced again.
+	syncMu sync.Mutex
 }
 
 // accessLog is where Caddy writes structured access logs for every enabled
@@ -64,6 +71,9 @@ func New(s *store.Store, c *caddyclient.Client, adminListen string, accessLog ca
 }
 
 func (p *ProxyService) sync(ctx context.Context) SyncResult {
+	p.syncMu.Lock()
+	defer p.syncMu.Unlock()
+
 	hosts, err := p.store.ListHosts()
 	if err != nil {
 		return SyncResult{Error: err.Error()}
