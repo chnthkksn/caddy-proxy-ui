@@ -270,6 +270,36 @@ latest_version() {
 # `install` cheap and quiet to re-run instead of re-downloading every time,
 # and is reused by `update`. Returns 2 (not an error, but "nothing to do")
 # when it skipped, so callers can tell whether anything actually changed.
+# Every release publishes a SHA-256 for each tarball; checking it is what
+# turns a truncated download, a stale cache or a swapped artifact into a
+# failed install rather than a root-owned binary in /usr/local/bin.
+verify_checksum() {
+	local tarball="$1" expected actual
+	if ! command -v sha256sum >/dev/null 2>&1; then
+		log "WARNING: sha256sum not found, skipping checksum verification."
+		return 0
+	fi
+	curl -fsSL "https://github.com/${REPO}/releases/latest/download/checksums.txt" \
+		-o "$TMP_DIR/checksums.txt"
+	# checksums.txt is every platform's sha256sum line concatenated, so pick
+	# out this tarball's line rather than running `sha256sum -c` over files
+	# we never downloaded.
+	expected="$(awk -v f="$tarball" '$2 == f || $2 == "*" f { print $1 }' "$TMP_DIR/checksums.txt" | head -n1)"
+	if [ -z "$expected" ]; then
+		echo "No checksum published for $tarball in this release - refusing to install." >&2
+		exit 1
+	fi
+	actual="$(sha256sum "$TMP_DIR/$tarball" | awk '{ print $1 }')"
+	if [ "$expected" != "$actual" ]; then
+		echo "Checksum mismatch for $tarball." >&2
+		echo "  expected $expected" >&2
+		echo "  actual   $actual" >&2
+		echo "Refusing to install. Re-run to download again; if it keeps failing, report it." >&2
+		exit 1
+	fi
+	log "Checksum verified."
+}
+
 install_binary() {
 	local suffix latest current
 	suffix="$(detect_suffix)"
@@ -283,10 +313,12 @@ install_binary() {
 		fi
 	fi
 
+	local tarball="caddy-ui_${suffix}.tar.gz"
 	log "Downloading caddy-ui ${latest:-latest} ($suffix)..."
-	curl -fsSL "https://github.com/${REPO}/releases/latest/download/caddy-ui_${suffix}.tar.gz" \
-		-o "$TMP_DIR/caddy-ui.tar.gz"
-	tar xzf "$TMP_DIR/caddy-ui.tar.gz" -C "$TMP_DIR"
+	curl -fsSL "https://github.com/${REPO}/releases/latest/download/${tarball}" \
+		-o "$TMP_DIR/$tarball"
+	verify_checksum "$tarball"
+	tar xzf "$TMP_DIR/$tarball" -C "$TMP_DIR"
 	# `install` replaces the destination file rather than editing it in
 	# place, so this is safe to run even while the old binary is still
 	# running as a service — it just won't take effect until restarted.
