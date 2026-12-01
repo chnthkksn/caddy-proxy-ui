@@ -43,8 +43,7 @@ func TestSyncPushesOneAtATime(t *testing.T) {
 	}
 	t.Cleanup(func() { st.Close() })
 
-	p := New(st, caddyclient.New(caddy.URL), "127.0.0.1:2019",
-		caddyconfig.AccessLog{}, caddyconfig.Ports{}, "")
+	p := New(st, caddyclient.New(caddy.URL), "127.0.0.1:2019", caddyconfig.Ports{})
 
 	var wg sync.WaitGroup
 	for range 8 {
@@ -76,8 +75,7 @@ func TestResyncPushesUntilCancelled(t *testing.T) {
 	}
 	t.Cleanup(func() { st.Close() })
 
-	p := New(st, caddyclient.New(caddy.URL), "127.0.0.1:2019",
-		caddyconfig.AccessLog{}, caddyconfig.Ports{}, "")
+	p := New(st, caddyclient.New(caddy.URL), "127.0.0.1:2019", caddyconfig.Ports{})
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})

@@ -189,3 +189,59 @@ func TestEnableTOTPSignsOutOtherSessions(t *testing.T) {
 		t.Error("other sessions should be signed out")
 	}
 }
+
+// The password step is the factor worth guessing, so it gets the same
+// account-wide cap the two-factor step already had.
+func TestLoginLockoutAfterRepeatedWrongPasswords(t *testing.T) {
+	a := newTestAuth(t)
+
+	for i := range loginMaxFailures {
+		if _, err := a.Login("admin", "wrong-password"); !errors.Is(err, ErrInvalidCredentials) {
+			t.Fatalf("attempt %d: want ErrInvalidCredentials, got %v", i, err)
+		}
+	}
+	// Even the correct password is refused once the cap is hit — the point
+	// is to stop the guessing, not to grade each attempt on its own.
+	if _, err := a.Login("admin", "password123"); !errors.Is(err, ErrLoginLocked) {
+		t.Fatalf("want ErrLoginLocked, got %v", err)
+	}
+}
+
+// A wrong username must count too, or the cap is dodged by varying it.
+func TestLoginLockoutCountsWrongUsernames(t *testing.T) {
+	a := newTestAuth(t)
+
+	for i := range loginMaxFailures {
+		if _, err := a.Login("nobody", "wrong-password"); !errors.Is(err, ErrInvalidCredentials) {
+			t.Fatalf("attempt %d: want ErrInvalidCredentials, got %v", i, err)
+		}
+	}
+	if _, err := a.Login("admin", "password123"); !errors.Is(err, ErrLoginLocked) {
+		t.Fatalf("want ErrLoginLocked, got %v", err)
+	}
+}
+
+// The cap has to hold against requests arriving together, not just one
+// after another: a failure is recorded only once its bcrypt compare
+// returns, so a check that read the count before the compare and wrote it
+// after would let a whole burst through at once — and each of those
+// compares is ~70ms of CPU on a box with two cores.
+func TestLoginSlotsAreReservedBeforeTheCompare(t *testing.T) {
+	a := newTestAuth(t)
+
+	for i := range loginMaxFailures {
+		if !a.beginLogin() {
+			t.Fatalf("attempt %d was refused while %d should still be free", i+1, loginMaxFailures)
+		}
+	}
+	if a.beginLogin() {
+		t.Error("an attempt past the cap must be refused before bcrypt runs, not after")
+	}
+
+	// Giving a slot back makes room again — a signed-in admin must not
+	// spend one for longer than their own request takes.
+	a.endLogin()
+	if !a.beginLogin() {
+		t.Error("a released slot must be reusable")
+	}
+}

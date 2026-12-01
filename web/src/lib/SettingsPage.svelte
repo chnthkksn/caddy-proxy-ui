@@ -137,14 +137,6 @@
         <span class="field-label">Caddy admin API</span>
         <input class="input mono" value={settings?.caddy_admin_url ?? "…"} readonly />
       </div>
-      <div class="field">
-        <span class="field-label">Access log</span>
-        <input class="input mono" value={settings?.access_log_path || "not configured"} readonly />
-      </div>
-      <div class="field">
-        <span class="field-label">Caddy certificate storage</span>
-        <input class="input mono" value={settings?.cert_storage_path || "not configured"} readonly />
-      </div>
 
       <div style="display:flex; align-items:center; gap: var(--space-3); flex-wrap:wrap">
         <button class="btn btn-secondary" onclick={testConnection} disabled={testing}>

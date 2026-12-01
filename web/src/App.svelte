@@ -13,9 +13,7 @@
   import OverviewPage from "./lib/OverviewPage.svelte";
   import HostsPage from "./lib/HostsPage.svelte";
   import HostEditPage from "./lib/HostEditPage.svelte";
-  import CertificatesPage from "./lib/CertificatesPage.svelte";
   import AccessPage from "./lib/AccessPage.svelte";
-  import LogsPage from "./lib/LogsPage.svelte";
   import CaddyfilePage from "./lib/CaddyfilePage.svelte";
   import SettingsPage from "./lib/SettingsPage.svelte";
 
@@ -33,9 +31,7 @@
     overview: ["Overview", "One binary, one database, one page that tells you everything is fine."],
     hosts: ["Proxy hosts", "A domain and an upstream. Caddy does the rest, live, with no restart."],
     edit: ["Host", "Two fields are required. Everything else has a sensible default."],
-    certificates: ["Certificates", "Issued and renewed by Caddy. This page is a window, not a manager."],
     access: ["Access lists", "IP allow lists and basic auth, attached to hosts."],
-    logs: ["Logs & traffic", "The access log, tailed. Nothing is stored beyond Caddy's own rotation."],
     caddyfile: ["Caddyfile", "What your hosts become. Import is conservative; export is yours to keep."],
     settings: ["Settings", "Where this instance points, and who can sign in."],
   };
@@ -190,7 +186,7 @@
 
         <div class="page">
           {#if page === "overview"}
-            <OverviewPage onGo={(p) => (page = p)} />
+            <OverviewPage />
           {:else if page === "hosts"}
             <HostsPage onEdit={openEdit} onCreate={openCreate} />
           {:else if page === "edit"}
@@ -199,12 +195,8 @@
             {#key editing?.id ?? "new"}
               <HostEditPage host={editing} onDone={() => (page = "hosts")} />
             {/key}
-          {:else if page === "certificates"}
-            <CertificatesPage />
           {:else if page === "access"}
             <AccessPage />
-          {:else if page === "logs"}
-            <LogsPage />
           {:else if page === "caddyfile"}
             <CaddyfilePage />
           {:else if page === "settings"}

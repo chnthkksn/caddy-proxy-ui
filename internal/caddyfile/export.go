@@ -18,6 +18,12 @@ func Export(hosts []store.Host) string {
 		}
 		b.WriteString(h.Domain)
 		b.WriteString(" {\n    reverse_proxy ")
+		// An https:// upstream keeps its scheme: that is how a Caddyfile
+		// says "speak TLS upstream", and a bare host:port here would
+		// export a config that proxies the same host in plaintext.
+		if caddyconfig.IsTLSUpstream(h.Upstream) {
+			b.WriteString("https://")
+		}
 		b.WriteString(caddyconfig.NormalizeDial(h.Upstream))
 		b.WriteString("\n}\n")
 	}

@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"time"
 )
@@ -91,7 +92,12 @@ func (c *Client) Ping(ctx context.Context) bool {
 	ctx, cancel := context.WithTimeout(ctx, pingTimeout)
 	defer cancel()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/config/", nil)
+	// A leaf rather than "/config/", which returns the entire config: the
+	// dot polls every 15s per open tab, and this only ever needs a yes/no.
+	// A config carrying no admin block answers 400 "invalid traversal path"
+	// here, which still proves the admin API itself answered — checked
+	// against a real Caddy both ways, not guessed.
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/config/admin/listen", nil)
 	if err != nil {
 		return false
 	}
@@ -100,5 +106,8 @@ func (c *Client) Ping(ctx context.Context) bool {
 		return false
 	}
 	defer resp.Body.Close()
+	// Drained so the connection goes back to the pool for the next poll
+	// instead of being thrown away.
+	_, _ = io.Copy(io.Discard, resp.Body)
 	return resp.StatusCode < 500
 }

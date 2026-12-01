@@ -20,9 +20,9 @@ func NewServer(proxy *service.ProxyService, auth *service.AuthService, cookieSec
 	return &Server{proxy: proxy, auth: auth, cookieSecure: cookieSecure, version: version}
 }
 
-// Routes returns the API mux only (no static asset serving — that's wired
-// up separately in cmd/caddy-ui alongside internal/webui).
-func (s *Server) Routes() *http.ServeMux {
+// Routes returns the API handler only (no static asset serving — that's
+// wired up separately in cmd/caddy-ui alongside internal/webui).
+func (s *Server) Routes() http.Handler {
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("POST /api/setup", s.handleSetup)
@@ -46,8 +46,6 @@ func (s *Server) Routes() *http.ServeMux {
 	mux.Handle("POST /api/hosts/{id}/access-rules", s.requireAuth(http.HandlerFunc(s.handleCreateAccessRule)))
 	mux.Handle("DELETE /api/access-rules/{id}", s.requireAuth(http.HandlerFunc(s.handleDeleteAccessRule)))
 
-	mux.Handle("GET /api/traffic", s.requireAuth(http.HandlerFunc(s.handleTraffic)))
-	mux.Handle("GET /api/certificates", s.requireAuth(http.HandlerFunc(s.handleCertificates)))
 	mux.Handle("GET /api/overview", s.requireAuth(http.HandlerFunc(s.handleOverview)))
 	mux.Handle("GET /api/settings", s.requireAuth(http.HandlerFunc(s.handleSettings)))
 
@@ -55,7 +53,29 @@ func (s *Server) Routes() *http.ServeMux {
 	mux.Handle("POST /api/import", s.requireAuth(http.HandlerFunc(s.handleImport)))
 	mux.Handle("GET /api/export", s.requireAuth(http.HandlerFunc(s.handleExport)))
 
-	return mux
+	return limitBody(mux)
+}
+
+// Request bodies are capped because every handler decodes straight off
+// r.Body, and a JSON string value has to be held in memory whole — so an
+// unbounded body is an out-of-memory button that /api/login and /api/setup
+// expose without any login at all. These are far above any real payload: a
+// host with headers is a few hundred bytes, and a Caddyfile worth importing
+// is a few kilobytes.
+const (
+	maxBodyBytes       = 64 << 10
+	maxImportBodyBytes = 1 << 20
+)
+
+func limitBody(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		limit := int64(maxBodyBytes)
+		if r.URL.Path == "/api/import" {
+			limit = maxImportBodyBytes
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, limit)
+		next.ServeHTTP(w, r)
+	})
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

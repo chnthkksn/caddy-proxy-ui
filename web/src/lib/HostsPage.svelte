@@ -1,7 +1,7 @@
 <script lang="ts">
   import { api } from "../api";
   import { errorMessage } from "../errors";
-  import { data, formatCount, renewalPhrase } from "../store.svelte";
+  import { data } from "../store.svelte";
   import type { Host } from "../types";
   import Icon from "./Icon.svelte";
   import ConfirmDialog from "./ConfirmDialog.svelte";
@@ -27,19 +27,6 @@
       );
     }),
   );
-
-  function tlsLabel(host: Host): string {
-    const cert = data.certFor(host.domain);
-    if (cert) return `renews ${renewalPhrase(cert.not_after)}`;
-    if (!host.enabled) return "—";
-    if (data.certs && !data.certs.available) return "unknown";
-    return "pending";
-  }
-
-  function reqLabel(host: Host): string {
-    const n = data.reqsFor(host.domain);
-    return n === null ? "—" : formatCount(n);
-  }
 
   async function runPending() {
     if (!pending) return;
@@ -87,8 +74,6 @@
           <tr>
             <th>Domain</th>
             <th>Upstream</th>
-            <th>TLS</th>
-            <th style="text-align:right">Req / 24h</th>
             <th>Status</th>
             <th style="text-align:right">Actions</th>
           </tr>
@@ -103,8 +88,6 @@
                 </a>
               </td>
               <td class="mono" style="font-size:13px; color: var(--color-neutral-700)">{host.upstream}</td>
-              <td style="font-size:13px; color: var(--color-neutral-700); white-space:nowrap">{tlsLabel(host)}</td>
-              <td class="mono" style="text-align:right; font-size:13px; color: var(--color-neutral-700)">{reqLabel(host)}</td>
               <td>
                 <span class="tag" class:tag-accent-2={host.enabled} class:tag-neutral={!host.enabled}>
                   {host.enabled ? "live" : "paused"}
@@ -155,14 +138,6 @@
           <div class="mono" style="display:flex; align-items:center; gap: var(--space-2); font-size:13px; color: var(--color-neutral-700)">
             <Icon name="arrow" size={15} />
             {host.upstream}
-          </div>
-
-          <div style="display:flex; align-items:center; gap: var(--space-3); font-size:13px; color: var(--color-neutral-700); flex-wrap:wrap">
-            <span style="display:inline-flex; align-items:center; gap:6px">
-              <Icon name="certificates" size={14} />
-              TLS {tlsLabel(host)}
-            </span>
-            <span>{reqLabel(host)} req/24h</span>
           </div>
 
           <div style="display:flex; gap: var(--space-2); align-items:center; flex-wrap:wrap; border-top:1px solid var(--color-divider); padding-top: var(--space-3)">
