@@ -23,7 +23,7 @@ func TestBuildAccessRuleOrder(t *testing.T) {
 		{ID: 3, HostID: 1, Kind: store.AccessRuleIPDeny, Value: "203.0.113.7"},
 	}}
 
-	cfg := Build([]store.Host{host}, "127.0.0.1:2019", rules, AccessLog{}, Ports{})
+	cfg := Build([]store.Host{host}, "127.0.0.1:2019", rules, Ports{})
 	routes := cfg.Apps.HTTP.Servers[serverName].Routes
 	if len(routes) != 1 || len(routes[0].Handle) != 1 {
 		t.Fatalf("want one host route with one handler, got %+v", routes)
@@ -91,7 +91,7 @@ func TestBuildAccessRuleOrder(t *testing.T) {
 // between the host matcher and the proxy.
 func TestBuildNoAccessRulesStaysFlat(t *testing.T) {
 	host := store.Host{ID: 1, Domain: "app.example.com", Upstream: "10.0.0.5:3000", Enabled: true}
-	cfg := Build([]store.Host{host}, "127.0.0.1:2019", nil, AccessLog{}, Ports{})
+	cfg := Build([]store.Host{host}, "127.0.0.1:2019", nil, Ports{})
 
 	route := cfg.Apps.HTTP.Servers[serverName].Routes[0]
 	if len(route.Handle) != 1 || route.Handle[0].Handler != "reverse_proxy" {
@@ -111,7 +111,7 @@ func TestBuildNoAccessRulesStaysFlat(t *testing.T) {
 // refuses it and explains nothing. Shape confirmed against `caddy adapt`.
 func TestBuildTLSUpstream(t *testing.T) {
 	host := store.Host{ID: 1, Domain: "app.example.com", Upstream: "https://internal-api:8443", Enabled: true}
-	cfg := Build([]store.Host{host}, "127.0.0.1:2019", nil, AccessLog{}, Ports{})
+	cfg := Build([]store.Host{host}, "127.0.0.1:2019", nil, Ports{})
 
 	proxy := cfg.Apps.HTTP.Servers[serverName].Routes[0].Handle[0]
 	if proxy.Upstreams[0].Dial != "internal-api:8443" {

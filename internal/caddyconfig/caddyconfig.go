@@ -12,66 +12,9 @@ import (
 )
 
 type Config struct {
-	Admin   Admin   `json:"admin"`
-	Logging Logging `json:"logging,omitempty"`
-	Apps    Apps    `json:"apps"`
+	Admin Admin `json:"admin"`
+	Apps  Apps  `json:"apps"`
 }
-
-// Logging routes Caddy's own access logs to a file caddy-ui also reads (see
-// internal/trafficlog), under a dedicated named logger — never "default",
-// which would also swallow Caddy's own startup/system logs into the same
-// file. Shape confirmed via a real /load against the admin API, not guessed.
-type Logging struct {
-	Logs map[string]LogConfig `json:"logs,omitempty"`
-}
-
-type LogConfig struct {
-	Writer  LogWriter  `json:"writer"`
-	Encoder LogEncoder `json:"encoder"`
-	Include []string   `json:"include,omitempty"`
-}
-
-type LogWriter struct {
-	Output   string `json:"output"`
-	Filename string `json:"filename"`
-	// Caddy rotates this file on its own; these bound how much disk that is
-	// allowed to take. Field names confirmed against `caddy adapt`.
-	RollSizeMB int `json:"roll_size_mb,omitempty"`
-	RollKeep   int `json:"roll_keep,omitempty"`
-}
-
-// AccessLog describes where Caddy writes its access log and how much disk it
-// may use for it. A small VPS is the target here, so this is bounded by
-// default rather than relying on Caddy's much larger built-in ceiling.
-type AccessLog struct {
-	Path string
-	// MaxMB is the total budget across the live file and its rotations, not
-	// the size of a single file.
-	MaxMB int
-}
-
-// accessLogFiles is how many files the budget is split across: the live one
-// plus its rotations.
-const accessLogFiles = 5
-
-// roll converts a total disk budget into Caddy's per-file size and rotation
-// count. A budget too small to split keeps a single capped file and no
-// history, which is still bounded — the point is never to grow without limit.
-func (a AccessLog) roll() (sizeMB, keep int) {
-	if a.MaxMB < accessLogFiles {
-		if a.MaxMB < 1 {
-			return 1, 0
-		}
-		return a.MaxMB, 0
-	}
-	return a.MaxMB / accessLogFiles, accessLogFiles - 1
-}
-
-type LogEncoder struct {
-	Format string `json:"format"`
-}
-
-const accessLoggerName = "access"
 
 // Admin must be repeated on every pushed config: Caddy resets it to its
 // built-in default ("localhost:2019") on any /load payload that omits it,
@@ -142,16 +85,8 @@ func (p Ports) orDefault() Ports {
 }
 
 type Server struct {
-	Listen []string    `json:"listen"`
-	Routes []Route     `json:"routes"`
-	Logs   *ServerLogs `json:"logs,omitempty"`
-}
-
-// ServerLogs maps each host to the logger it should write access log
-// entries through. An empty-string logger name means "default"; we always
-// point every host at the dedicated "access" logger instead (see Logging).
-type ServerLogs struct {
-	LoggerNames map[string][]string `json:"logger_names,omitempty"`
+	Listen []string `json:"listen"`
+	Routes []Route  `json:"routes"`
 }
 
 type Route struct {
@@ -236,17 +171,14 @@ const serverName = "main"
 // ever sees what should currently be live. adminListen is repeated on every
 // build (see Admin) so Caddy's admin API stays reachable from the caddy-ui
 // container across config reloads. accessRules is keyed by host ID (see
-// store.ListAccessRulesForHosts) — pass nil/empty if none apply. accessLog
-// says where Caddy writes structured access logs for every enabled host and
-// how much disk they may use; a zero Path omits logging entirely. ports are
+// store.ListAccessRulesForHosts) — pass nil/empty if none apply. ports are
 // the public HTTP/HTTPS listen ports; zero values mean 80/443.
-func Build(hosts []store.Host, adminListen string, accessRules map[int64][]store.AccessRule, accessLog AccessLog, ports Ports) Config {
+func Build(hosts []store.Host, adminListen string, accessRules map[int64][]store.AccessRule, ports Ports) Config {
 	ports = ports.orDefault()
 	server := Server{
 		Listen: []string{fmt.Sprintf(":%d", ports.HTTPS), fmt.Sprintf(":%d", ports.HTTP)},
 	}
 
-	loggerNames := make(map[string][]string)
 	ordered := slices.Clone(hosts)
 	slices.SortStableFunc(ordered, compareSpecificity)
 	for _, h := range ordered {
@@ -254,12 +186,6 @@ func Build(hosts []store.Host, adminListen string, accessRules map[int64][]store
 			continue
 		}
 		server.Routes = append(server.Routes, buildRoute(h, accessRules[h.ID]))
-		if accessLog.Path != "" {
-			loggerNames[h.Domain] = []string{accessLoggerName}
-		}
-	}
-	if len(loggerNames) > 0 {
-		server.Logs = &ServerLogs{LoggerNames: loggerNames}
 	}
 
 	cfg := Config{
@@ -281,23 +207,6 @@ func Build(hosts []store.Host, adminListen string, accessRules map[int64][]store
 		issuer.Module = "acme"
 		issuer.Challenges.TLSALPN.Disabled = true
 		cfg.Apps.TLS = &TLSApp{Automation: TLSAutomation{Policies: []TLSPolicy{{Issuers: []ACMEIssuer{issuer}}}}}
-	}
-	if accessLog.Path != "" {
-		rollSize, rollKeep := accessLog.roll()
-		cfg.Logging = Logging{
-			Logs: map[string]LogConfig{
-				accessLoggerName: {
-					Writer: LogWriter{
-						Output:     "file",
-						Filename:   accessLog.Path,
-						RollSizeMB: rollSize,
-						RollKeep:   rollKeep,
-					},
-					Encoder: LogEncoder{Format: "json"},
-					Include: []string{"http.log.access"},
-				},
-			},
-		}
 	}
 	return cfg
 }

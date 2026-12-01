@@ -17,9 +17,7 @@
   const items: { key: Page; label: string; icon: string; badge?: boolean }[] = [
     { key: "overview", label: "Overview", icon: "overview" },
     { key: "hosts", label: "Proxy hosts", icon: "hosts", badge: true },
-    { key: "certificates", label: "Certificates", icon: "certificates" },
     { key: "access", label: "Access lists", icon: "access" },
-    { key: "logs", label: "Logs & traffic", icon: "logs" },
     { key: "caddyfile", label: "Caddyfile", icon: "caddyfile" },
     { key: "settings", label: "Settings", icon: "settings" },
   ];

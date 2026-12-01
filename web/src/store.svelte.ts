@@ -1,21 +1,12 @@
 import { api } from "./api";
 import { errorMessage } from "./errors";
-import type {
-  CertificatesResponse,
-  Host,
-  Overview,
-  StatusResponse,
-  SyncStatus,
-  TrafficSnapshot,
-} from "./types";
+import type { Host, Overview, StatusResponse, SyncStatus } from "./types";
 
 export type Page =
   | "overview"
   | "hosts"
   | "edit"
-  | "certificates"
   | "access"
-  | "logs"
   | "caddyfile"
   | "settings";
 
@@ -23,8 +14,6 @@ export type Page =
  *  each page loading its own copy of the host list. */
 class AppData {
   hosts = $state<Host[]>([]);
-  traffic = $state<TrafficSnapshot | null>(null);
-  certs = $state<CertificatesResponse | null>(null);
   overview = $state<Overview | null>(null);
   status = $state<StatusResponse>({
     setup_required: false,
@@ -39,18 +28,6 @@ class AppData {
 
   hostCount = $derived(this.hosts.length);
   liveCount = $derived(this.hosts.filter((h) => h.enabled).length);
-
-  /** Real per-host request counts for the last 24h, keyed by domain. */
-  reqsFor(domain: string): number | null {
-    if (!this.traffic?.available) return null;
-    return this.traffic.by_domain[domain] ?? 0;
-  }
-
-  /** The real certificate for a host, if Caddy has issued one. */
-  certFor(domain: string) {
-    if (!this.certs?.available) return null;
-    return this.certs.certificates.find((c) => c.domain === domain) ?? null;
-  }
 
   async refreshStatus() {
     try {
@@ -68,8 +45,6 @@ class AppData {
     this.error = "";
     const results = await Promise.allSettled([
       api.listHosts(),
-      api.traffic(),
-      api.certificates(),
       api.overview(),
       api.status(),
     ]);
@@ -77,10 +52,8 @@ class AppData {
     if (results[0].status === "fulfilled") this.hosts = results[0].value;
     else this.error = errorMessage(results[0].reason);
 
-    if (results[1].status === "fulfilled") this.traffic = results[1].value;
-    if (results[2].status === "fulfilled") this.certs = results[2].value;
-    if (results[3].status === "fulfilled") this.overview = results[3].value;
-    if (results[4].status === "fulfilled") this.status = results[4].value;
+    if (results[1].status === "fulfilled") this.overview = results[1].value;
+    if (results[2].status === "fulfilled") this.status = results[2].value;
   }
 
   noteSync(sync: SyncStatus) {
@@ -91,8 +64,6 @@ class AppData {
 
   clear() {
     this.hosts = [];
-    this.traffic = null;
-    this.certs = null;
     this.overview = null;
     this.error = "";
     this.syncWarning = "";
@@ -130,41 +101,7 @@ export const theme = new Theme();
 
 // ── shared formatting ───────────────────────────────────────────────────
 
-export function formatCount(n: number): string {
-  if (n < 1000) return String(n);
-  if (n < 1_000_000) return `${Math.round(n / 100) / 10}k`;
-  return `${Math.round(n / 100_000) / 10}M`;
-}
-
 export function formatBytes(bytes: number): string {
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
   return `${Math.round((bytes / (1024 * 1024)) * 10) / 10} MB`;
-}
-
-export function daysUntil(iso: string): number {
-  return Math.ceil((new Date(iso).getTime() - Date.now()) / 86_400_000);
-}
-
-/** "in 61 days" / "in 3 days" / "today" / "expired" — the design's phrasing. */
-export function renewalPhrase(iso: string): string {
-  const days = daysUntil(iso);
-  if (days < 0) return "expired";
-  if (days === 0) return "today";
-  if (days === 1) return "tomorrow";
-  return `in ${days} days`;
-}
-
-export function statusClass(status: number): string {
-  // Caddy logs status 0 when the client went away before it wrote a
-  // response. That isn't a success, so it must not render as one.
-  if (status < 100) return "st-none";
-  if (status >= 500) return "st-5xx";
-  if (status >= 400) return "st-4xx";
-  if (status >= 300) return "st-3xx";
-  return "st-2xx";
-}
-
-/** What to print for a status code — 0 has no meaning to a reader. */
-export function statusLabel(status: number): string {
-  return status < 100 ? "—" : String(status);
 }

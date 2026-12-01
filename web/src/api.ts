@@ -1,7 +1,6 @@
 import type {
   AccessRule,
   AccessRuleMutationResult,
-  CertificatesResponse,
   DeleteResult,
   Host,
   HostInput,
@@ -13,7 +12,6 @@ import type {
   StatusResponse,
   SyncStatus,
   TOTPSetup,
-  TrafficSnapshot,
 } from "./types";
 
 const BASE = "/api";
@@ -100,8 +98,6 @@ export const api = {
     }),
   deleteAccessRule: (id: number) => request<DeleteResult>("DELETE", `/access-rules/${id}`),
 
-  traffic: () => request<TrafficSnapshot>("GET", "/traffic"),
-  certificates: () => request<CertificatesResponse>("GET", "/certificates"),
   overview: () => request<Overview>("GET", "/overview"),
   settings: () => request<InstanceSettings>("GET", "/settings"),
 };
