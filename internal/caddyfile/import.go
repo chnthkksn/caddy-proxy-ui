@@ -121,9 +121,14 @@ func extractUpstream(handle []map[string]json.RawMessage) (upstream string, skip
 		return "", fmt.Sprintf("unsupported directive %q", handlerType)
 	}
 	for k := range h {
-		if k != "handler" && k != "upstreams" {
+		if k != "handler" && k != "upstreams" && k != "transport" {
 			return "", "reverse_proxy has advanced options not supported by import"
 		}
+	}
+
+	scheme, reason := extractScheme(h)
+	if reason != "" {
+		return "", reason
 	}
 
 	upstreamsRaw, ok := h["upstreams"]
@@ -136,7 +141,30 @@ func extractUpstream(handle []map[string]json.RawMessage) (upstream string, skip
 	if err := json.Unmarshal(upstreamsRaw, &upstreams); err != nil || len(upstreams) != 1 {
 		return "", "multiple upstreams not supported by import"
 	}
-	return upstreams[0].Dial, ""
+	return scheme + upstreams[0].Dial, ""
+}
+
+// extractScheme reads the reverse_proxy transport back into the scheme the
+// upstream is stored with. The only transport this UI can represent is
+// plain HTTP with TLS on and nothing customised — what an "https://"
+// upstream adapts to — so anything else is reported as skipped rather than
+// imported as the plaintext proxy it is not.
+func extractScheme(h map[string]json.RawMessage) (scheme string, skipReason string) {
+	raw, ok := h["transport"]
+	if !ok {
+		return "", ""
+	}
+	var t struct {
+		Protocol string          `json:"protocol"`
+		TLS      json.RawMessage `json:"tls"`
+	}
+	if err := json.Unmarshal(raw, &t); err != nil {
+		return "", "unrecognized reverse_proxy transport"
+	}
+	if t.Protocol != "http" || string(t.TLS) != "{}" {
+		return "", "reverse_proxy transport not supported by import"
+	}
+	return "https://", ""
 }
 
 func decodeHandlerType(m map[string]json.RawMessage) (string, bool) {
