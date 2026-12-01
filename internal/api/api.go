@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"caddy-proxy-ui/internal/service"
+	"caddy-proxy-ui/internal/update"
 )
 
 type Server struct {
@@ -14,10 +15,14 @@ type Server struct {
 	auth         *service.AuthService
 	cookieSecure bool
 	version      string
+	// updates may be nil — see update.New. Only ever consulted for a caller
+	// that already has a session, so a stranger can't make this instance
+	// reach out to GitHub.
+	updates *update.Checker
 }
 
-func NewServer(proxy *service.ProxyService, auth *service.AuthService, cookieSecure bool, version string) *Server {
-	return &Server{proxy: proxy, auth: auth, cookieSecure: cookieSecure, version: version}
+func NewServer(proxy *service.ProxyService, auth *service.AuthService, cookieSecure bool, version string, updates *update.Checker) *Server {
+	return &Server{proxy: proxy, auth: auth, cookieSecure: cookieSecure, version: version, updates: updates}
 }
 
 // Routes returns the API handler only (no static asset serving — that's

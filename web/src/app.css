@@ -607,6 +607,16 @@ select.input { cursor: pointer; }
   color: var(--color-neutral-600);
   font-family: var(--font-mono);
 }
+/* The one thing in this card worth acting on, so it carries the accent
+   rather than the muted tone the rest of the card uses. */
+.status-update {
+  display: block;
+  color: var(--color-accent-700);
+  text-decoration: none;
+}
+.status-update:hover {
+  text-decoration: underline;
+}
 .dot {
   width: 8px;
   height: 8px;

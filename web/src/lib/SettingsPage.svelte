@@ -308,6 +308,14 @@
         </div>
         <div class="mono" style="border-top:1px solid var(--color-divider); padding-top: var(--space-3); font-size:13px; color: var(--color-neutral-600)">
           caddy-ui {settings?.version ?? data.status.version ?? "dev"}
+          {#if data.status.update_available}
+            ·
+            <a
+              href={`https://github.com/chnthkksn/caddy-proxy-ui/releases/tag/${data.status.update_available}`}
+              target="_blank"
+              rel="noopener noreferrer"
+            >{data.status.update_available} available ↗</a>
+          {/if}
         </div>
       </div>
     </div>
