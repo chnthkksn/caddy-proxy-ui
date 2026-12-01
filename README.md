@@ -51,6 +51,8 @@ resident memory, so you can check it on your own box rather than trusting this l
   further attempts (held in memory, so a restart clears it); optional two-factor
   authentication with any TOTP authenticator app (`reset-password` on the server turns it
   off if you lose the device); Caddy connectivity indicator
+- A line in the sidebar when a newer release exists — checked at most daily, only
+  while the dashboard is open, and `UPDATE_CHECK=false` turns it off
 - Light and dark themes; works down to phone width
 - Native Linux install (systemd) — Docker is optional, not required
 
@@ -97,6 +99,7 @@ published with every release. Use `docker compose up -d --build` to build from s
 | `COOKIE_SECURE` | `false` | `false` |
 | `HTTP_PORT` | `80` | `80` |
 | `HTTPS_PORT` | `443` | `443` |
+| `UPDATE_CHECK` | `true` | `true` |
 
 `HTTPS_PORT` exists for servers where something else (3x-ui/xray, for example) already owns 443:
 set it to e.g. `8443` and caddy-ui moves Caddy's HTTPS listener there, points redirects at it, and
@@ -105,7 +108,17 @@ on port 80. Sites are then served at `https://domain:8443`.
 
 caddy-ui reads nothing Caddy owns: no log directory, no certificate storage, no shared
 group and no ACLs. It talks to Caddy over the Admin API and nothing else, which is why
-the service unit is six lines and `install.sh` has no permissions work to do.
+the service unit is two lines of environment and `install.sh` has no permissions work to
+do.
+
+`UPDATE_CHECK` is the only thing here that leaves your network. When it's on, caddy-ui
+asks GitHub which release is current — at most once a day, and only while someone with a
+session has the dashboard open, so an instance nobody looks at never makes the request.
+It reads the tag off the `/releases/latest` redirect: no API, no token, no telemetry, and
+nothing sent but the request itself. A newer release shows up as a line in the sidebar
+and next to the version in Settings. If the check fails it says nothing at all, because
+"up to date" and "couldn't ask" are not the same thing. Set it to `false` and the code
+never runs.
 
 ## How it works
 

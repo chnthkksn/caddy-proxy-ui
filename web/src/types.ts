@@ -31,6 +31,9 @@ export interface StatusResponse {
   caddy_connected?: boolean;
   host_count?: number;
   version?: string;
+  /** The newest release tag, only when it is newer than the one running.
+   *  Absent means "nothing known" — never "you are up to date". */
+  update_available?: string;
 }
 
 export interface SkippedHost {
