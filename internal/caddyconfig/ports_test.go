@@ -9,7 +9,7 @@ import (
 )
 
 func TestBuildDefaultPorts(t *testing.T) {
-	cfg := Build(nil, "127.0.0.1:2019", nil, AccessLog{}, Ports{})
+	cfg := Build(nil, "127.0.0.1:2019", nil, Ports{})
 	srv := cfg.Apps.HTTP.Servers[serverName]
 	if got := strings.Join(srv.Listen, ","); got != ":443,:80" {
 		t.Errorf("listen = %s, want :443,:80", got)
@@ -23,7 +23,7 @@ func TestBuildDefaultPorts(t *testing.T) {
 }
 
 func TestBuildCustomHTTPSPort(t *testing.T) {
-	cfg := Build(nil, "127.0.0.1:2019", nil, AccessLog{}, Ports{HTTP: 80, HTTPS: 8443})
+	cfg := Build(nil, "127.0.0.1:2019", nil, Ports{HTTP: 80, HTTPS: 8443})
 	srv := cfg.Apps.HTTP.Servers[serverName]
 	if got := strings.Join(srv.Listen, ","); got != ":8443,:80" {
 		t.Errorf("listen = %s, want :8443,:80", got)
@@ -54,7 +54,7 @@ func TestBuildOrdersSpecificHostsBeforeWildcards(t *testing.T) {
 		{ID: 5, Domain: "off.example.com", Upstream: "off:3000", Enabled: false},
 	}
 
-	cfg := Build(hosts, "127.0.0.1:2019", nil, AccessLog{}, Ports{})
+	cfg := Build(hosts, "127.0.0.1:2019", nil, Ports{})
 	var got []string
 	for _, r := range cfg.Apps.HTTP.Servers[serverName].Routes {
 		got = append(got, r.Match[0].Host[0])

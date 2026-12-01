@@ -689,12 +689,6 @@ select.input { cursor: pointer; }
   grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
   gap: var(--space-4);
 }
-.grid-halves {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
-  gap: var(--space-4);
-  align-items: start;
-}
 .grid-cards {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
@@ -733,81 +727,6 @@ select.input { cursor: pointer; }
 .stat-sage .stat-label { color: var(--color-accent-2-800); }
 .stat-sage .stat-value { color: var(--color-accent-2-900); }
 .stat-sage .stat-foot { color: var(--color-accent-2-800); }
-
-/* ── traffic chart ───────────────────────────────────────────────────── */
-
-.chart {
-  display: flex;
-  align-items: flex-end;
-  gap: 5px;
-  height: 120px;
-}
-/* No track behind the bar: a quiet hour must read as nothing, not as a
-   full-height bar in a lighter colour. Bar height is purely the value. */
-.chart-col {
-  flex: 1;
-  min-width: 0;
-  height: 100%;
-  display: flex;
-  flex-direction: column-reverse;
-  border-radius: 999px 999px 4px 4px;
-  overflow: hidden;
-}
-.chart-ok { background: var(--color-accent-400); }
-.chart-err { background: var(--color-danger); }
-.chart-axis {
-  display: flex;
-  justify-content: space-between;
-  font-size: 12px;
-  color: var(--color-neutral-600);
-  font-family: var(--font-mono);
-}
-
-/* ── log console ─────────────────────────────────────────────────────── */
-
-.logrows {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  font-family: var(--font-mono);
-  font-size: 13px;
-  min-width: 620px;
-}
-.logrow {
-  display: grid;
-  grid-template-columns: 92px 60px 1fr 72px;
-  gap: var(--space-3);
-  align-items: baseline;
-}
-.logrow .at { color: var(--ink-dim); }
-.logrow .req {
-  color: var(--ink-text);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.logrow .ms { color: var(--ink-dim); text-align: right; }
-/* Status codes appear on two very different grounds: the dark console and
-   the light Overview panel. Default to tones that read on the light surface,
-   then brighten them inside .ink where the background is near-black. */
-.st-none,
-.st-2xx,
-.st-3xx,
-.st-4xx,
-.st-5xx {
-  font-weight: 500;
-}
-.st-none { color: var(--color-neutral-600); }
-.st-2xx { color: var(--color-accent-2-700); }
-.st-3xx { color: var(--color-neutral-700); }
-.st-4xx { color: var(--color-accent-700); }
-.st-5xx { color: var(--color-danger); }
-
-.ink .st-none { color: var(--ink-dim); }
-.ink .st-2xx { color: #a3c586; }
-.ink .st-3xx { color: #9fc0d8; }
-.ink .st-4xx { color: #f6a06b; }
-.ink .st-5xx { color: #e2725b; }
 
 /* ── modal ───────────────────────────────────────────────────────────── */
 
@@ -996,10 +915,4 @@ select.input { cursor: pointer; }
   .pagehead .actions { margin-left: 0; }
   .pagehead .actions .btn { flex: 1 1 auto; justify-content: center; }
   .drawer { border-radius: 0; width: 100%; }
-}
-
-@media (max-width: 520px) {
-  .logrow { grid-template-columns: 78px 48px 1fr; }
-  .logrow .ms { display: none; }
-  .logrows { min-width: 0; }
 }

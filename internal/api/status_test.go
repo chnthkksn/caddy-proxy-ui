@@ -31,8 +31,7 @@ func TestStatusTellsAStrangerOnlyWhetherSetupIsNeeded(t *testing.T) {
 	}
 	// Port 1 so the Caddy ping fails at once rather than waiting: whether
 	// Caddy is up is not what this test is about.
-	proxy := service.New(st, caddyclient.New("http://127.0.0.1:1"), "127.0.0.1:2019",
-		caddyconfig.AccessLog{}, caddyconfig.Ports{}, t.TempDir())
+	proxy := service.New(st, caddyclient.New("http://127.0.0.1:1"), "127.0.0.1:2019", caddyconfig.Ports{})
 	srv := NewServer(proxy, auth, false, "1.2.3")
 
 	anon := httptest.NewRecorder()

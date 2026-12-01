@@ -46,8 +46,6 @@ func (s *Server) Routes() http.Handler {
 	mux.Handle("POST /api/hosts/{id}/access-rules", s.requireAuth(http.HandlerFunc(s.handleCreateAccessRule)))
 	mux.Handle("DELETE /api/access-rules/{id}", s.requireAuth(http.HandlerFunc(s.handleDeleteAccessRule)))
 
-	mux.Handle("GET /api/traffic", s.requireAuth(http.HandlerFunc(s.handleTraffic)))
-	mux.Handle("GET /api/certificates", s.requireAuth(http.HandlerFunc(s.handleCertificates)))
 	mux.Handle("GET /api/overview", s.requireAuth(http.HandlerFunc(s.handleOverview)))
 	mux.Handle("GET /api/settings", s.requireAuth(http.HandlerFunc(s.handleSettings)))
 

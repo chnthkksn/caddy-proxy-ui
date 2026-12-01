@@ -20,9 +20,7 @@ import (
 	"caddy-proxy-ui/internal/caddyclient"
 	"caddy-proxy-ui/internal/caddyconfig"
 	"caddy-proxy-ui/internal/caddyfile"
-	"caddy-proxy-ui/internal/certinfo"
 	"caddy-proxy-ui/internal/store"
-	"caddy-proxy-ui/internal/trafficlog"
 )
 
 var ErrInvalidCIDR = errors.New("not a valid IP address or CIDR range")
@@ -33,13 +31,10 @@ type SyncResult struct {
 }
 
 type ProxyService struct {
-	store           *store.Store
-	caddy           *caddyclient.Client
-	adminListen     string
-	accessLog       caddyconfig.AccessLog
-	ports           caddyconfig.Ports
-	traffic         *trafficlog.Tailer
-	certStoragePath string
+	store       *store.Store
+	caddy       *caddyclient.Client
+	adminListen string
+	ports       caddyconfig.Ports
 
 	// syncMu serialises read-store -> Build -> Load. Without it a push that
 	// read the store before a mutation can land after that mutation's own
@@ -48,25 +43,12 @@ type ProxyService struct {
 	syncMu sync.Mutex
 }
 
-// accessLog is where Caddy writes structured access logs for every enabled
-// host (see caddyconfig.Build) and how much disk they may use; the same path
-// is tailed by trafficlog to answer the Logs page and Overview dashboard.
-// A zero Path disables access logging entirely. certStoragePath is Caddy's
-// own certmagic storage root (see internal/certinfo); pass "" if it isn't
-// reachable from this process.
-func New(s *store.Store, c *caddyclient.Client, adminListen string, accessLog caddyconfig.AccessLog, ports caddyconfig.Ports, certStoragePath string) *ProxyService {
-	var traffic *trafficlog.Tailer
-	if accessLog.Path != "" {
-		traffic = trafficlog.New(accessLog.Path)
-	}
+func New(s *store.Store, c *caddyclient.Client, adminListen string, ports caddyconfig.Ports) *ProxyService {
 	return &ProxyService{
-		store:           s,
-		caddy:           c,
-		adminListen:     adminListen,
-		accessLog:       accessLog,
-		ports:           ports,
-		traffic:         traffic,
-		certStoragePath: certStoragePath,
+		store:       s,
+		caddy:       c,
+		adminListen: adminListen,
+		ports:       ports,
 	}
 }
 
@@ -88,7 +70,7 @@ func (p *ProxyService) sync(ctx context.Context) SyncResult {
 		return SyncResult{Error: err.Error()}
 	}
 
-	cfg := caddyconfig.Build(hosts, p.adminListen, rules, p.accessLog, p.ports)
+	cfg := caddyconfig.Build(hosts, p.adminListen, rules, p.ports)
 	if err := p.caddy.Load(ctx, cfg); err != nil {
 		return SyncResult{Error: err.Error()}
 	}
@@ -163,43 +145,16 @@ func (p *ProxyService) ToggleHost(ctx context.Context, id int64, enabled bool) (
 	return h, p.sync(ctx), nil
 }
 
-// Paths reports where this instance is pointed. Read-only: every one of
-// these is set by environment variable at startup (see cmd/caddy-ui/serve.go),
-// so the UI shows them for troubleshooting rather than pretending they're
-// editable at runtime.
+// Paths reports where this instance is pointed. Read-only: it is set by
+// environment variable at startup (see cmd/caddy-ui/serve.go), so the UI
+// shows it for troubleshooting rather than pretending it's editable at
+// runtime.
 type Paths struct {
-	CaddyAdminURL   string
-	AccessLogPath   string
-	CertStoragePath string
+	CaddyAdminURL string
 }
 
 func (p *ProxyService) Paths() Paths {
-	return Paths{
-		CaddyAdminURL:   p.caddy.BaseURL(),
-		AccessLogPath:   p.accessLog.Path,
-		CertStoragePath: p.certStoragePath,
-	}
-}
-
-// Certificates returns every certificate found in Caddy's on-disk storage.
-// ok is false when certStoragePath is unset or unreadable (e.g. a custom
-// non-file storage backend) — never a fake empty list in that case.
-func (p *ProxyService) Certificates() ([]certinfo.Cert, bool) {
-	if p.certStoragePath == "" {
-		return nil, false
-	}
-	return certinfo.Discover(p.certStoragePath)
-}
-
-// TrafficSnapshot returns the current rolling 24h traffic window, re-scanning
-// whatever is new in the access log since the last call. ok is false when
-// access logging isn't configured (no access log path) — never a fake zero
-// snapshot in that case.
-func (p *ProxyService) TrafficSnapshot() (trafficlog.Snapshot, bool) {
-	if p.traffic == nil {
-		return trafficlog.Snapshot{}, false
-	}
-	return p.traffic.Snapshot(time.Now()), true
+	return Paths{CaddyAdminURL: p.caddy.BaseURL()}
 }
 
 func (p *ProxyService) ListAccessRules(hostID int64) ([]store.AccessRule, error) {
