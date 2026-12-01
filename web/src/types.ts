@@ -25,9 +25,12 @@ export interface DeleteResult {
 
 export interface StatusResponse {
   setup_required: boolean;
-  caddy_connected: boolean;
-  host_count: number;
-  version: string;
+  /** Everything below is only sent to a signed-in caller — /api/status has
+   *  to answer without a session so the login page can ask whether setup is
+   *  still needed, and it tells a stranger nothing else. */
+  caddy_connected?: boolean;
+  host_count?: number;
+  version?: string;
 }
 
 export interface SkippedHost {

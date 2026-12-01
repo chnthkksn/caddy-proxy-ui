@@ -10,13 +10,20 @@ const sessionCookieMaxAge = int((30 * 24 * time.Hour) / time.Second)
 
 func (s *Server) requireAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		cookie, err := r.Cookie(sessionCookieName)
-		if err != nil || !s.auth.ValidateSession(cookie.Value) {
+		if !s.hasSession(r) {
 			writeError(w, http.StatusUnauthorized, "authentication required")
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// hasSession reports whether the request carries a valid session cookie.
+// Also used by the one endpoint that must answer without a session but
+// should say less to a stranger (see handleStatus).
+func (s *Server) hasSession(r *http.Request) bool {
+	cookie, err := r.Cookie(sessionCookieName)
+	return err == nil && s.auth.ValidateSession(cookie.Value)
 }
 
 func (s *Server) setSessionCookie(w http.ResponseWriter, token string) {
