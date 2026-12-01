@@ -87,6 +87,12 @@ type AuthService struct {
 	challenges    map[string]*totpChallenge // keyed by hashToken(challenge)
 	totpFailures  []time.Time               // recent wrong codes, oldest first
 	loginFailures []time.Time               // recent wrong passwords, oldest first
+	// inflight counts the password compares running right now. A failure
+	// is only recorded once its compare returns, so without this the cap
+	// is read before bcrypt and written after it, and a burst of
+	// simultaneous requests all pass the check together — which is the
+	// CPU exhaustion the cap is here to stop.
+	inflight int
 }
 
 // recentFailures drops the entries older than window, keeping the rest in
@@ -143,11 +149,14 @@ func (a *AuthService) Setup(username, password string) error {
 }
 
 func (a *AuthService) Login(username, password string) (LoginResult, error) {
-	// Checked before the lookups and the deliberately slow bcrypt compare,
-	// so a locked-out caller costs almost nothing to turn away.
-	if a.loginLocked() {
+	// Reserved before the lookups and the deliberately slow bcrypt
+	// compare, so a caller with no attempt left costs almost nothing to
+	// turn away, and no more compares run at once than the window allows.
+	if !a.beginLogin() {
 		return LoginResult{}, ErrLoginLocked
 	}
+	// Deferred first, so it runs after the a.mu.Unlock() deferred below.
+	defer a.endLogin()
 
 	storedUsername, haveUsername, err := a.store.GetSetting("admin_username")
 	if err != nil {
@@ -340,13 +349,25 @@ func (a *AuthService) DisableTOTP(password, code string) error {
 	return a.clearTOTP()
 }
 
-// loginLocked reports whether too many sign-ins have failed recently, and
-// forgets the ones that have aged out.
-func (a *AuthService) loginLocked() bool {
+// beginLogin reserves one of the attempts the window allows, counting the
+// compares already running as well as the failures already recorded, and
+// forgets the failures that have aged out. It reports false when there is
+// nothing left to reserve; endLogin gives the slot back.
+func (a *AuthService) beginLogin() bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.loginFailures = recentFailures(a.loginFailures, time.Now(), loginFailureWindow)
-	return len(a.loginFailures) >= loginMaxFailures
+	if len(a.loginFailures)+a.inflight >= loginMaxFailures {
+		return false
+	}
+	a.inflight++
+	return true
+}
+
+func (a *AuthService) endLogin() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.inflight--
 }
 
 func (a *AuthService) noteLoginFailure() {
