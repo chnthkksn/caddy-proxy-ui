@@ -60,6 +60,10 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 
 	result, err := s.auth.Login(req.Username, req.Password)
 	if err != nil {
+		if errors.Is(err, service.ErrLoginLocked) {
+			writeError(w, http.StatusTooManyRequests, err.Error())
+			return
+		}
 		writeError(w, http.StatusUnauthorized, "invalid username or password")
 		return
 	}

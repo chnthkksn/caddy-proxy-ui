@@ -81,8 +81,23 @@ func runServe() {
 	// And keep pushing it: a Caddy that restarts on its own comes back on its
 	// bootstrap config with no sites, and nothing else would notice.
 	resyncCtx, stopResync := context.WithCancel(context.Background())
-	defer stopResync()
-	go proxy.Resync(resyncCtx, service.ResyncEvery)
+	resyncDone := make(chan struct{})
+	go func() {
+		defer close(resyncDone)
+		proxy.Resync(resyncCtx, service.ResyncEvery)
+	}()
+	// Runs before the deferred st.Close() above: a push still in flight
+	// would otherwise find the database shut under it and log "database is
+	// closed" as the last line of a clean stop. Bounded, because a close
+	// that waits forever would be the worse bug.
+	defer func() {
+		stopResync()
+		select {
+		case <-resyncDone:
+		case <-time.After(2 * time.Second):
+			log.Print("periodic sync did not stop in time; closing the database anyway")
+		}
+	}()
 
 	apiServer := api.NewServer(proxy, auth, cookieSecure, version)
 	spaHandler, err := webui.Handler()
@@ -95,9 +110,14 @@ func runServe() {
 	mux.Handle("/", spaHandler)
 
 	srv := &http.Server{
-		Addr:              listenAddr,
-		Handler:           mux,
+		Addr:    listenAddr,
+		Handler: mux,
+		// ReadTimeout covers the body too, so a caller can't hold a
+		// connection open by dribbling one out slowly. Nothing here streams
+		// or long-polls — the dashboard polls on a timer instead — so every
+		// request is comfortably short.
 		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       30 * time.Second,
 	}
 
 	go func() {
