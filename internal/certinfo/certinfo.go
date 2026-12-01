@@ -15,7 +15,6 @@ import (
 
 type Cert struct {
 	Domain    string // matched against store.Host.Domain by exact string equality
-	IssuerKey string // the on-disk issuer directory name, e.g. "acme-v02.api.letsencrypt.org-directory" or "local"
 	Issuer    string // the certificate's real issuer CN, from the parsed x509 cert
 	NotBefore time.Time
 	NotAfter  time.Time
@@ -75,7 +74,6 @@ func Discover(storageRoot string) (certs []Cert, available bool) {
 			}
 			certs = append(certs, Cert{
 				Domain:    domain,
-				IssuerKey: issuerKey,
 				Issuer:    cert.Issuer.CommonName,
 				NotBefore: cert.NotBefore,
 				NotAfter:  cert.NotAfter,

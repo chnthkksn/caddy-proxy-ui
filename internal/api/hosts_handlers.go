@@ -102,16 +102,38 @@ func (s *Server) handleGetHost(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, toHostResponse(h))
 }
 
+// hostFields trims and checks the two required fields, writing the reason
+// and reporting false if either is unusable. Shared by create and update so
+// the two can't drift apart on what they accept.
+func hostFields(w http.ResponseWriter, req hostRequest) (domain, upstream string, ok bool) {
+	domain = strings.TrimSpace(req.Domain)
+	upstream = strings.TrimSpace(req.Upstream)
+	if domain == "" || upstream == "" {
+		writeError(w, http.StatusBadRequest, "domain and upstream are required")
+		return "", "", false
+	}
+	// Caddy's host matcher accepts any string at all — checked against a
+	// real admin API, which took "has space.com" and "https://example.com"
+	// without complaint — so a pasted URL becomes a host that loads fine
+	// and then matches no request ever, while this UI lists it as live.
+	// Only characters a Host header cannot carry are refused, so no domain
+	// that works today stops being accepted.
+	if strings.ContainsAny(domain, " \t\n\r\v\f/?#@\\") {
+		writeError(w, http.StatusBadRequest,
+			"domain must be a bare hostname like app.example.com or *.example.com — no scheme, path or spaces")
+		return "", "", false
+	}
+	return domain, upstream, true
+}
+
 func (s *Server) handleCreateHost(w http.ResponseWriter, r *http.Request) {
 	var req hostRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	domain := strings.TrimSpace(req.Domain)
-	upstream := strings.TrimSpace(req.Upstream)
-	if domain == "" || upstream == "" {
-		writeError(w, http.StatusBadRequest, "domain and upstream are required")
+	domain, upstream, ok := hostFields(w, req)
+	if !ok {
 		return
 	}
 	headersJSON, err := json.Marshal(req.RequestHeaders)
@@ -145,10 +167,8 @@ func (s *Server) handleUpdateHost(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	domain := strings.TrimSpace(req.Domain)
-	upstream := strings.TrimSpace(req.Upstream)
-	if domain == "" || upstream == "" {
-		writeError(w, http.StatusBadRequest, "domain and upstream are required")
+	domain, upstream, ok := hostFields(w, req)
+	if !ok {
 		return
 	}
 	headersJSON, err := json.Marshal(req.RequestHeaders)

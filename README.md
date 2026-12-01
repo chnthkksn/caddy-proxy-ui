@@ -39,7 +39,8 @@ resident memory, so you can check it on your own box rather than trusting this l
 
 ## Features
 
-- Proxy hosts: add/edit/delete/enable/disable, with custom request headers
+- Proxy hosts: add/edit/delete/enable/disable, with custom request headers; an
+  `https://` upstream is proxied over TLS, a bare `host:port` over plain HTTP
 - Automatic HTTPS (Caddy's default), live reload via the Admin API — no restarts
 - Certificates: real expiry and issuer, read straight from Caddy's own storage. A view,
   not a manager — Caddy still owns issuance and renewal

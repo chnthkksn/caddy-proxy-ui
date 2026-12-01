@@ -1,0 +1,30 @@
+simple.example.com {
+	reverse_proxy 10.0.0.5:3000
+}
+
+tls-backend.example.com {
+	reverse_proxy https://internal-api:8443
+}
+
+paths.example.com {
+	handle /api/* {
+		reverse_proxy 10.0.0.6:3000
+	}
+	handle {
+		reverse_proxy 10.0.0.7:3000
+	}
+}
+
+balanced.example.com {
+	reverse_proxy 10.0.0.8:3000 10.0.0.9:3000
+}
+
+static.example.com {
+	respond "nothing to proxy here"
+}
+
+headers.example.com {
+	reverse_proxy 10.0.0.10:3000 {
+		header_up X-Real-IP {remote_host}
+	}
+}

@@ -28,10 +28,12 @@
   let saving = $state(false);
   let confirmDelete = $state(false);
 
-  // Mirrors internal/caddyconfig.NormalizeDial — the DB keeps the upstream as
-  // typed, but Caddy dials a bare host:port.
+  // Mirrors internal/caddyfile.Export — Caddy dials a bare host:port, but an
+  // https:// upstream keeps its scheme, because that is the only thing that
+  // tells Caddy to speak TLS to the backend.
   function normalizeDial(raw: string): string {
-    return raw.replace(/^https?:\/\//, "").replace(/\/$/, "");
+    const bare = raw.replace(/^https?:\/\//, "").replace(/\/$/, "");
+    return raw.startsWith("https://") ? `https://${bare}` : bare;
   }
 
   // The same shape internal/caddyfile.Export writes, so the preview is what
@@ -119,7 +121,7 @@
       <label class="field">
         <span class="field-label">Upstream</span>
         <input class="input" bind:value={upstream} placeholder="localhost:3000" required />
-        <span class="field-hint">Host:port, or a full URL — the scheme is stripped before Caddy dials it.</span>
+        <span class="field-hint">Host:port, or a full URL. An https:// upstream is proxied over TLS; http:// is the same as a bare host:port.</span>
       </label>
 
       <label class="field">

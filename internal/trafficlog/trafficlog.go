@@ -57,9 +57,12 @@ type bucket struct {
 }
 
 type Tailer struct {
-	mu     sync.Mutex
-	path   string
+	mu   sync.Mutex
+	path string
+	// offset is only meaningful for the file info describes; Caddy rotates
+	// the log by renaming it, so both are kept together.
 	offset int64
+	info   os.FileInfo
 	hours  map[int64]*bucket // key: unix hour (ts / 3600)
 	recent []Entry           // oldest first
 }
@@ -91,10 +94,19 @@ func (t *Tailer) scanLocked() {
 	if err != nil {
 		return
 	}
+	if t.info != nil && !os.SameFile(t.info, info) {
+		// A different file at the same path: Caddy rotated the log, so the
+		// old byte offset means nothing here. The size check below catches
+		// this only while the new file is still smaller than the old
+		// offset, and Snapshot runs just when someone opens a page — so on
+		// a server nobody watches, the new file can pass that mark first
+		// and the seek would then skip every request written before it.
+		t.offset = 0
+	}
+	t.info = info
 	if info.Size() < t.offset {
-		// The file is smaller than where we last left off — it was rotated
-		// or truncated. Re-scan it from the start rather than crashing or
-		// seeking past EOF.
+		// Truncated in place. Re-scan it from the start rather than
+		// crashing or seeking past EOF.
 		t.offset = 0
 	}
 	if _, err := f.Seek(t.offset, io.SeekStart); err != nil {
