@@ -27,6 +27,7 @@ var ErrTOTPAlreadyEnabled = errors.New("two-factor authentication is already ena
 var ErrTOTPNotEnabled = errors.New("two-factor authentication is not enabled")
 var ErrTOTPSetupNotStarted = errors.New("two-factor setup was not started")
 var ErrTOTPLocked = errors.New("too many wrong authentication codes — try again later")
+var ErrLoginLocked = errors.New("too many failed sign-ins — try again later")
 
 const sessionTTL = 30 * 24 * time.Hour
 
@@ -44,6 +45,15 @@ const (
 const (
 	totpFailureWindow = 15 * time.Minute
 	totpMaxFailures   = 10
+)
+
+// Wrong passwords are capped the same way. Without this the password step —
+// the factor actually worth guessing — was the one with no limit at all,
+// and each attempt also costs a bcrypt compare, so a few concurrent callers
+// could keep a small VPS busy hashing and stall everything else.
+const (
+	loginFailureWindow = 15 * time.Minute
+	loginMaxFailures   = 10
 )
 
 const (
@@ -71,11 +81,24 @@ type LoginResult struct {
 type AuthService struct {
 	store *store.Store
 
-	// mu guards challenges, and also serializes TOTP verification so two
-	// concurrent requests can't both spend the same code.
-	mu           sync.Mutex
-	challenges   map[string]*totpChallenge // keyed by hashToken(challenge)
-	totpFailures []time.Time               // recent wrong codes, oldest first
+	// mu guards challenges and both failure lists, and also serializes TOTP
+	// verification so two concurrent requests can't both spend the same code.
+	mu            sync.Mutex
+	challenges    map[string]*totpChallenge // keyed by hashToken(challenge)
+	totpFailures  []time.Time               // recent wrong codes, oldest first
+	loginFailures []time.Time               // recent wrong passwords, oldest first
+}
+
+// recentFailures drops the entries older than window, keeping the rest in
+// place. Shared by the password and two-factor lockouts.
+func recentFailures(failures []time.Time, now time.Time, window time.Duration) []time.Time {
+	kept := failures[:0]
+	for _, t := range failures {
+		if now.Sub(t) < window {
+			kept = append(kept, t)
+		}
+	}
+	return kept
 }
 
 func NewAuthService(s *store.Store) *AuthService {
@@ -91,6 +114,9 @@ func (a *AuthService) SetupRequired() (bool, error) {
 }
 
 func (a *AuthService) Setup(username, password string) error {
+	// A cheap short-circuit only, so a repeated call on an installed
+	// instance doesn't pay for a bcrypt hash it will throw away —
+	// /api/setup needs no login. The write below is the real guard.
 	required, err := a.SetupRequired()
 	if err != nil {
 		return err
@@ -103,29 +129,47 @@ func (a *AuthService) Setup(username, password string) error {
 	if err != nil {
 		return fmt.Errorf("hash password: %w", err)
 	}
-	if err := a.store.SetSetting("admin_username", username); err != nil {
+	// Both rows in one transaction, guarded on admin_username: a username
+	// stored without its hash would make setup look done while no login
+	// could ever succeed. See store.SetSettingsIfUnset.
+	created, err := a.store.SetSettingsIfUnset("admin_username", username, "admin_password_hash", string(hash))
+	if err != nil {
 		return err
 	}
-	return a.store.SetSetting("admin_password_hash", string(hash))
+	if !created {
+		return ErrSetupAlreadyDone
+	}
+	return nil
 }
 
 func (a *AuthService) Login(username, password string) (LoginResult, error) {
-	storedUsername, ok, err := a.store.GetSetting("admin_username")
+	// Checked before the lookups and the deliberately slow bcrypt compare,
+	// so a locked-out caller costs almost nothing to turn away.
+	if a.loginLocked() {
+		return LoginResult{}, ErrLoginLocked
+	}
+
+	storedUsername, haveUsername, err := a.store.GetSetting("admin_username")
 	if err != nil {
 		return LoginResult{}, err
 	}
-	if !ok || storedUsername != username {
+	hash, haveHash, err := a.store.GetSetting("admin_password_hash")
+	if err != nil {
+		return LoginResult{}, err
+	}
+	if !haveUsername || !haveHash {
+		// Nothing is set up yet, so there is no account to protect.
+		a.noteLoginFailure()
 		return LoginResult{}, ErrInvalidCredentials
 	}
 
-	hash, ok, err := a.store.GetSetting("admin_password_hash")
-	if err != nil {
-		return LoginResult{}, err
-	}
-	if !ok {
-		return LoginResult{}, ErrInvalidCredentials
-	}
-	if err := bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)); err != nil {
+	// bcrypt runs even when the username is wrong, and its result is
+	// discarded: returning before it would answer in about 1ms against
+	// about 70ms, which is easy to measure from anywhere and hands over
+	// the admin's username for free.
+	passwordOK := bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) == nil
+	if storedUsername != username || !passwordOK {
+		a.noteLoginFailure()
 		return LoginResult{}, ErrInvalidCredentials
 	}
 
@@ -205,6 +249,14 @@ func (a *AuthService) BeginTOTPSetup(password string) (secret, uri string, err e
 	if err := a.checkPassword(password); err != nil {
 		return "", "", err
 	}
+
+	// Held like every other TOTP method holds it, so opening the setup
+	// screen twice can't have the second pending secret overwrite the
+	// first — the QR still on screen would then be dead, and EnableTOTP
+	// would reject its codes as simply wrong.
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
 	enabled, err := a.TOTPEnabled()
 	if err != nil {
 		return "", "", err
@@ -288,17 +340,29 @@ func (a *AuthService) DisableTOTP(password, code string) error {
 	return a.clearTOTP()
 }
 
+// loginLocked reports whether too many sign-ins have failed recently, and
+// forgets the ones that have aged out.
+func (a *AuthService) loginLocked() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.loginFailures = recentFailures(a.loginFailures, time.Now(), loginFailureWindow)
+	return len(a.loginFailures) >= loginMaxFailures
+}
+
+func (a *AuthService) noteLoginFailure() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.loginFailures = append(a.loginFailures, time.Now())
+	if len(a.loginFailures) == loginMaxFailures {
+		log.Printf("auth: %d failed sign-ins in %s — pausing sign-in attempts", loginMaxFailures, loginFailureWindow)
+	}
+}
+
 // verifyTOTPLocked checks code and records its step as used, counting wrong
 // codes toward the account-wide lockout. Caller holds a.mu.
 func (a *AuthService) verifyTOTPLocked(secret, code string) error {
 	now := time.Now()
-	recent := a.totpFailures[:0]
-	for _, t := range a.totpFailures {
-		if now.Sub(t) < totpFailureWindow {
-			recent = append(recent, t)
-		}
-	}
-	a.totpFailures = recent
+	a.totpFailures = recentFailures(a.totpFailures, now, totpFailureWindow)
 	if len(a.totpFailures) >= totpMaxFailures {
 		return ErrTOTPLocked
 	}
