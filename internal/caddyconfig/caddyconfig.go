@@ -5,6 +5,7 @@ package caddyconfig
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"caddy-proxy-ui/internal/store"
@@ -178,11 +179,25 @@ type RemoteIPMatch struct {
 type Handler struct {
 	Handler    string         `json:"handler"`
 	Upstreams  []Upstream     `json:"upstreams,omitempty"`
+	Transport  *Transport     `json:"transport,omitempty"` // reverse_proxy
 	Headers    *Headers       `json:"headers,omitempty"`
 	Routes     []Route        `json:"routes,omitempty"`      // subroute
 	Providers  *AuthProviders `json:"providers,omitempty"`   // authentication
 	StatusCode int            `json:"status_code,omitempty"` // static_response
 }
+
+// Transport carries the one upstream transport we emit: plain HTTP with TLS
+// switched on, for an upstream stored with an https:// scheme. Shape
+// confirmed against `caddy adapt` of `reverse_proxy https://host:8443`.
+type Transport struct {
+	Protocol string      `json:"protocol"`
+	TLS      *TLSOptions `json:"tls,omitempty"`
+}
+
+// TLSOptions is deliberately empty — `{}` is what caddy adapt itself emits,
+// and Caddy's defaults (verify the upstream certificate against the system
+// roots) are the ones to want.
+type TLSOptions struct{}
 
 type Upstream struct {
 	Dial string `json:"dial"`
@@ -232,7 +247,9 @@ func Build(hosts []store.Host, adminListen string, accessRules map[int64][]store
 	}
 
 	loggerNames := make(map[string][]string)
-	for _, h := range hosts {
+	ordered := slices.Clone(hosts)
+	slices.SortStableFunc(ordered, compareSpecificity)
+	for _, h := range ordered {
 		if !h.Enabled {
 			continue
 		}
@@ -285,12 +302,36 @@ func Build(hosts []store.Host, adminListen string, accessRules map[int64][]store
 	return cfg
 }
 
+// compareSpecificity orders host matchers most-specific-first, which is what
+// Caddy needs: it tries a server's routes in order and reverse_proxy ends the
+// request, so the first route that matches wins. Hosts arrive sorted by domain
+// (see store.ListHosts), where "*" sorts ahead of every letter — so without
+// this a "*.example.com" route would be emitted first and swallow every
+// specific host under it, while the UI still showed both as live. Exact
+// domains go first, then the longer wildcard patterns, so "*.eu.example.com"
+// still beats "*.example.com". Ties keep the incoming alphabetical order.
+func compareSpecificity(a, b store.Host) int {
+	wildA, wildB := strings.HasPrefix(a.Domain, "*"), strings.HasPrefix(b.Domain, "*")
+	switch {
+	case wildA != wildB && wildA:
+		return 1
+	case wildA != wildB:
+		return -1
+	case wildA:
+		return len(b.Domain) - len(a.Domain)
+	}
+	return 0
+}
+
 func buildRoute(h store.Host, rules []store.AccessRule) Route {
 	proxyHandler := Handler{
 		Handler: "reverse_proxy",
 		Upstreams: []Upstream{
 			{Dial: NormalizeDial(h.Upstream)},
 		},
+	}
+	if IsTLSUpstream(h.Upstream) {
+		proxyHandler.Transport = &Transport{Protocol: "http", TLS: &TLSOptions{}}
 	}
 	if headers := parseRequestHeaders(h.RequestHeaders); len(headers) > 0 {
 		proxyHandler.Headers = &Headers{Request: &HeaderOps{Set: headers}}
@@ -373,9 +414,19 @@ func parseBasicAuthValue(raw string) (BasicAuthAccount, bool) {
 	return BasicAuthAccount{Username: v.Username, Password: v.BcryptHash}, true
 }
 
+// IsTLSUpstream reports whether the upstream was stored with an https://
+// scheme. The scheme is the only thing that says "speak TLS to this
+// backend", and NormalizeDial throws it away — so without this an
+// "https://internal-api:443" upstream became a plaintext request to port
+// 443 that the backend simply refused, with nothing to explain it.
+func IsTLSUpstream(upstream string) bool {
+	return strings.HasPrefix(upstream, "https://")
+}
+
 // NormalizeDial strips a URL scheme, since the DB stores upstreams as the
 // user typed them (e.g. "http://192.168.1.20:3000") but Caddy's "dial"
-// field (and a clean Caddyfile export) want a bare "host:port".
+// field (and a clean Caddyfile export) want a bare "host:port". An https://
+// upstream keeps its meaning through IsTLSUpstream, not through this.
 func NormalizeDial(upstream string) string {
 	upstream = strings.TrimPrefix(upstream, "https://")
 	upstream = strings.TrimPrefix(upstream, "http://")
