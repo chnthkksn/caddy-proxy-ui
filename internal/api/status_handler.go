@@ -27,10 +27,17 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{
+	body := map[string]any{
 		"setup_required":  setupRequired,
 		"caddy_connected": status.CaddyConnected,
 		"host_count":      status.HostCount,
 		"version":         s.version,
-	})
+	}
+	// Only present when a newer release is actually known. There is no
+	// "you're up to date" to send: a check that failed and a version that
+	// matches look the same from here, and only one of them is true.
+	if latest := s.updates.Available(); latest != "" {
+		body["update_available"] = latest
+	}
+	writeJSON(w, http.StatusOK, body)
 }

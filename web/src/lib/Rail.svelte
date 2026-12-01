@@ -61,6 +61,16 @@
       {#if footprint}
         <div class="status-meta">{footprint}</div>
       {/if}
+      {#if data.status.update_available}
+        <a
+          class="status-meta status-update"
+          href={`https://github.com/chnthkksn/caddy-proxy-ui/releases/tag/${data.status.update_available}`}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          {data.status.update_available} available ↗
+        </a>
+      {/if}
     </div>
 
     <div style="display:flex; align-items:center; gap: var(--space-2)">

@@ -14,6 +14,7 @@ import (
 	"caddy-proxy-ui/internal/caddyconfig"
 	"caddy-proxy-ui/internal/service"
 	"caddy-proxy-ui/internal/store"
+	"caddy-proxy-ui/internal/update"
 	"caddy-proxy-ui/internal/webui"
 )
 
@@ -30,6 +31,10 @@ func runServe() {
 	caddyAdminListen := envOr("CADDY_ADMIN_LISTEN", "127.0.0.1:2019")
 	listenAddr := envOr("LISTEN_ADDR", ":8080")
 	cookieSecure := envOr("COOKIE_SECURE", "false") == "true"
+	// Whether this instance may ask GitHub which release is current. It
+	// only ever asks while someone has the dashboard open, and at most
+	// once a day — see internal/update.
+	updateCheck := envOr("UPDATE_CHECK", "true") != "false"
 	// Public ports Caddy listens on. Change HTTPS_PORT when something else
 	// (3x-ui/xray, say) already owns 443; HTTP stays on 80 for ACME HTTP-01.
 	ports := caddyconfig.Ports{
@@ -73,7 +78,8 @@ func runServe() {
 		}
 	}()
 
-	apiServer := api.NewServer(proxy, auth, cookieSecure, version)
+	apiServer := api.NewServer(proxy, auth, cookieSecure, version,
+		update.New(version, update.DefaultBaseURL, updateCheck))
 	spaHandler, err := webui.Handler()
 	if err != nil {
 		log.Fatalf("build web ui handler: %v", err)

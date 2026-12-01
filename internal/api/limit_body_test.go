@@ -50,7 +50,7 @@ func TestRoutesCapsBodies(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/api/login", body)
 	rec := httptest.NewRecorder()
 
-	NewServer(nil, nil, false, "test").Routes().ServeHTTP(rec, req)
+	NewServer(nil, nil, false, "test", nil).Routes().ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusBadRequest {
 		t.Errorf("status = %d, want %d — an oversized body reached the handler intact",
